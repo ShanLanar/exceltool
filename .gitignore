@@ -11,8 +11,9 @@ env/
 .idea/
 *.swp
 
-# projektspezifisch / Launcher-Stamp
+# projektspezifisch (Laufzeit-Artefakte)
 .ruff_cache/
-.venv/pyproject.stamp
+logs/
+*.lock
 *_entschuetzt.xlsx
 *_part[0-9]*.csv

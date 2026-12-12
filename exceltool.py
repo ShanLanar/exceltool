@@ -24,6 +24,7 @@ Verbesserungen (siehe Commit-History):
 from __future__ import annotations
 
 import csv
+import datetime
 import logging
 import os
 import queue
@@ -35,6 +36,8 @@ from typing import Any
 
 import pandas as pd
 
+import config
+import design
 from core import (
     convert_files_to_workbook,
     entferne_schutz_on_file,
@@ -47,8 +50,24 @@ from core import (
     safe_str,
     split_csv_file,
 )
+from design import THEMES
+from run_lock import RunLock
 
 logger = logging.getLogger("exceltool")
+
+
+def _setup_logging() -> None:
+    """Konsole + tägliche Log-Datei unter logs/Log_YYYYMMDD.txt (ABE-Konvention)."""
+    os.makedirs(config.LOG_DIR, exist_ok=True)
+    log_path = os.path.join(
+        config.LOG_DIR, f"Log_{datetime.date.today():%Y%m%d}.txt")
+    fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    handlers = [logging.StreamHandler()]
+    try:
+        handlers.append(logging.FileHandler(log_path, encoding="utf-8"))
+    except OSError as e:
+        print(f"Log-Datei konnte nicht geöffnet werden: {e}")
+    logging.basicConfig(level=logging.INFO, format=fmt, handlers=handlers, force=True)
 
 
 # =========================================================
@@ -505,6 +524,25 @@ def preview_xml(xml_input: tk.Text, preview_widget: tk.Text) -> None:
 # GUI Aufbau
 # =========================================================
 
+def _tk_listbox(parent, t: dict[str, str], **kw) -> tk.Listbox:
+    """tk.Listbox mit Theme-Farben (ttk.Style wirkt nicht auf klassische tk-Widgets)."""
+    return tk.Listbox(
+        parent, bg=t["BG3"], fg=t["FG"], selectbackground=t["ACCENT"],
+        selectforeground=t["FG"], highlightthickness=0, borderwidth=0,
+        font=design.FONT_MAIN, **kw)
+
+
+def _tk_text(parent, t: dict[str, str], log: bool = False, **kw) -> tk.Text:
+    """tk.Text mit Theme-Farben. log=True für Log-/Ausgabefenster (dunklerer Grund)."""
+    bg = t["LOG_BG"] if log else t["BG3"]
+    fg = t["LOG_FG"] if log else t["FG"]
+    kw.setdefault("font", design.FONT_MONO if log else design.FONT_MAIN)
+    return tk.Text(
+        parent, bg=bg, fg=fg, insertbackground=t["FG"],
+        selectbackground=t["ACCENT"], selectforeground=t["FG"],
+        highlightthickness=0, borderwidth=0, **kw)
+
+
 def _scrolled(parent, factory, pack_kw, horizontal=False):
     """
     Bettet ein Listbox-/Text-Widget mit Scrollbar(s) in einen eigenen Rahmen ein.
@@ -527,13 +565,73 @@ def _scrolled(parent, factory, pack_kw, horizontal=False):
     return widget
 
 
+def _apply_theme(root_widget: tk.Tk, theme_name: str | None = None) -> dict[str, str]:
+    """Wendet das Dark-Theme der Tool-Familie an und gibt die Farbtabelle zurück."""
+    theme_name = theme_name or config.DEFAULT_THEME
+    t = THEMES.get(theme_name, THEMES[config.DEFAULT_THEME])
+
+    root_widget.configure(bg=t["BG"])
+
+    style = ttk.Style(root_widget)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+
+    style.configure(".", background=t["BG"], foreground=t["FG"], font=design.FONT_MAIN)
+    style.configure("TFrame", background=t["BG"])
+    style.configure("TLabel", background=t["BG"], foreground=t["FG"])
+    style.configure("TLabelframe", background=t["BG"], foreground=t["FG"], bordercolor=t["BORDER"])
+    style.configure("TLabelframe.Label", background=t["BG"], foreground=t["FG_DIM"])
+    style.configure("TButton", background=t["BG2"], foreground=t["FG"],
+                    bordercolor=t["BORDER"], focusthickness=0)
+    style.map("TButton",
+              background=[("active", t["ACCENT_H"]), ("disabled", t["BG2"])],
+              foreground=[("disabled", t["FG_DIM"])])
+    style.configure("TNotebook", background=t["BG"], bordercolor=t["BORDER"])
+    style.configure("TNotebook.Tab", background=t["BG2"], foreground=t["FG_DIM"], padding=(10, 4))
+    style.map("TNotebook.Tab",
+              background=[("selected", t["BG"])],
+              foreground=[("selected", t["ACCENT"])])
+    style.configure("TEntry", fieldbackground=t["BG3"], foreground=t["FG"], insertcolor=t["FG"])
+    style.configure("TCombobox", fieldbackground=t["BG3"], foreground=t["FG"])
+    style.configure("TSpinbox", fieldbackground=t["BG3"], foreground=t["FG"])
+    style.configure("TProgressbar", background=t["ACCENT"], troughcolor=t["BG3"])
+    style.configure("TScrollbar", background=t["BG2"], troughcolor=t["BG"], bordercolor=t["BORDER"])
+    style.configure("Status.TLabel", background=t["BG"], foreground=t["ACCENT"])
+
+    return t
+
+
+def _show_already_running_message() -> None:
+    tmp = tk.Tk()
+    tmp.withdraw()
+    messagebox.showerror(
+        config.APP_NAME,
+        "Eine Instanz von exceltool läuft bereits.\n"
+        "Bitte das bestehende Fenster verwenden oder schließen.")
+    tmp.destroy()
+
+
 def main():
+    lock = RunLock(config.LOCK_FILE)
+    if not lock.acquire():
+        _show_already_running_message()
+        return
+
+    try:
+        _main_gui()
+    finally:
+        lock.release()
+
+
+def _main_gui():
     global root
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    _setup_logging()
     root = tk.Tk()
-    root.title("Excel-Toolbox: CSV→Excel | Blattschutz | Parser | CSV-Splitter | XML→CSV")
+    t = _apply_theme(root)
+    root.title(f"{config.APP_NAME} v{config.VERSION}: "
+               "CSV→Excel | Blattschutz | Parser | CSV-Splitter | XML→CSV")
     root.geometry("1000x740")
     root.minsize(820, 600)
 
@@ -559,13 +657,13 @@ def main():
               ).pack(side="left")
 
     convert_listbox = _scrolled(
-        tab_csv, lambda p: tk.Listbox(p, height=12),
+        tab_csv, lambda p: _tk_listbox(p, t, height=12),
         dict(fill="both", expand=True, padx=10, pady=5))
 
     frame_csv_bottom = ttk.Frame(tab_csv)
     frame_csv_bottom.pack(fill="x", padx=10, pady=10)
 
-    status_label_global = ttk.Label(root, text="", foreground="blue")
+    status_label_global = ttk.Label(root, text="", style="Status.TLabel")
     progress_bar_global = ttk.Progressbar(root, length=400, mode="determinate")
 
     btn_run_convert = ttk.Button(
@@ -588,7 +686,7 @@ def main():
               ).pack(side="left")
 
     protect_listbox = _scrolled(
-        tab_protect, lambda p: tk.Listbox(p, height=12),
+        tab_protect, lambda p: _tk_listbox(p, t, height=12),
         dict(fill="both", expand=True, padx=10, pady=5))
 
     frame_protect_bottom = ttk.Frame(tab_protect)
@@ -614,7 +712,7 @@ def main():
               ).pack(side="left")
 
     parser_input = _scrolled(
-        tab_parser, lambda p: tk.Text(p, height=16),
+        tab_parser, lambda p: _tk_text(p, t, height=16),
         dict(fill="both", expand=True, padx=10, pady=5))
 
     frame_parser_actions = ttk.Frame(tab_parser)
@@ -637,7 +735,7 @@ def main():
     btn_export_items.pack(side="left", padx=10)
 
     parser_output = _scrolled(
-        tab_parser, lambda p: tk.Text(p, height=18, state="disabled"),
+        tab_parser, lambda p: _tk_text(p, t, height=18, state="disabled", log=True),
         dict(fill="both", expand=True, padx=10, pady=5))
 
     # --- Tab 4: CSV-Splitter ---
@@ -656,13 +754,13 @@ def main():
         row=0, column=2, sticky="w", padx=6)
 
     split_listbox = _scrolled(
-        tab_split, lambda p: tk.Listbox(p, height=7),
+        tab_split, lambda p: _tk_listbox(p, t, height=7),
         dict(fill="both", expand=False, padx=10, pady=4))
 
     frm_split_log = ttk.LabelFrame(tab_split, text="Protokoll")
     frm_split_log.pack(fill="both", expand=True, padx=10, pady=4)
     split_log = _scrolled(
-        frm_split_log, lambda p: tk.Text(p, height=8, state="disabled"),
+        frm_split_log, lambda p: _tk_text(p, t, height=8, state="disabled", log=True),
         dict(fill="both", expand=True, padx=5, pady=5))
 
     frm_split_btn = ttk.Frame(tab_split)
@@ -698,14 +796,14 @@ def main():
     frm_xml_input = ttk.LabelFrame(tab_xml2csv, text="XML-Eingabe (einfügen oder Zwischenablage)")
     frm_xml_input.pack(fill="both", expand=True, padx=10, pady=4)
     xml_input = _scrolled(
-        frm_xml_input, lambda p: tk.Text(p, height=10, wrap="none"),
+        frm_xml_input, lambda p: _tk_text(p, t, height=10, wrap="none"),
         dict(fill="both", expand=True, padx=5, pady=5), horizontal=True)
 
     frm_xml_preview = ttk.LabelFrame(tab_xml2csv, text="Vorschau erkannter Felder")
     frm_xml_preview.pack(fill="both", expand=True, padx=10, pady=4)
     xml_preview = _scrolled(
-        frm_xml_preview, lambda p: tk.Text(p, height=7, state="disabled",
-                                           font=("Courier New", 9)),
+        frm_xml_preview, lambda p: _tk_text(p, t, height=7, state="disabled",
+                                            font=design.FONT_MONO, log=True),
         dict(fill="both", expand=True, padx=5, pady=5), horizontal=True)
 
     frm_xml_btn = ttk.Frame(tab_xml2csv)
