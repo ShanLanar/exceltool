@@ -32,7 +32,9 @@ pip install -e ".[dev]"               # pandas, openpyxl, xlrd, pytest
 python exceltool.py                   # tkinter nötig (Linux: python3-tk)
 ```
 Für Endanwender unter Windows: `install.bat` (einmalig) + `start.bat`
-(täglich) — kein venv, System-Python + `requirements.txt`.
+(täglich) — kein venv, System-Python + `requirements.txt`. Optional
+`create_shortcut.bat` für eine Desktop-Verknüpfung auf `start.bat`
+(absoluter Pfad, daher pro Rechner einmal ausführen – siehe README).
 
 ## Tests
 ```

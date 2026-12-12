@@ -23,6 +23,20 @@ Doppelklick genügt, kein venv/CLI nötig:
 | `start.bat` | täglicher Start (kein Install) |
 | `update.bat` | `git pull` |
 | `update-and-run.bat` | `git pull` und anschließend `start.bat` |
+| `create_shortcut.bat` | legt eine Desktop-Verknüpfung auf `start.bat` an (per Doppelklick startbar, an Taskleiste anheftbar) |
+
+### Verknüpfung erstellen & teilen
+
+`create_shortcut.bat` einmal ausführen → erzeugt `%USERPROFILE%\Desktop\exceltool.lnk`.
+Diese Verknüpfung zeigt auf den **absoluten Pfad** des geklonten Repos auf diesem
+Rechner und funktioniert daher nur dort. Um exceltool mit Kolleg:innen zu teilen:
+
+- **Eigener Rechner, jeder hat das Repo geklont:** Repo-Link weitergeben, dort
+  `install.bat` dann `create_shortcut.bat` ausführen lassen – jede Verknüpfung
+  zeigt automatisch auf die jeweils lokale Kopie.
+- **Gemeinsames Netzlaufwerk** mit identischem Pfad für alle: Repo dorthin
+  klonen, `create_shortcut.bat` einmal ausführen, die entstandene `.lnk` an
+  Kolleg:innen verteilen oder ins gemeinsame Startmenü legen.
 
 ## Installation & Start (Linux/macOS/manuell)
 
